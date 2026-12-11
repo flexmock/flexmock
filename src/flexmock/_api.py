@@ -596,6 +596,7 @@ class Expectation:
         self._times_called: int = 0
         self._modifier: str = EXACTLY
         self._args: dict[str, Any] | None = None
+        self._args_covering = False
         self._method_type = method_type
         self._argspec: inspect.FullArgSpec | None = None
         self._return_values = [ReturnValue(return_value)] if return_value is not None else []
@@ -778,6 +779,13 @@ class Expectation:
     def _match_args(self, given_args: Any) -> bool:
         """Check if the set of given arguments matches this expectation."""
         expected_args = self._args
+        if self._args_covering and expected_args is not None:
+            given_kwargs = given_args["kwargs"]
+            return all(
+                key in given_kwargs
+                and _arguments_match(given_kwargs[key], value, ignore_regex_type_error=True)
+                for key, value in expected_args["kwargs"].items()
+            ) and _positional_args_cover(given_args["kargs"], expected_args["kargs"])
         given_args = self._normalize_named_args(*given_args["kargs"], **given_args["kwargs"])
         if expected_args == given_args or expected_args is None:
             return True
@@ -854,6 +862,31 @@ class Expectation:
             self._args = self._normalize_named_args(*args, **kwargs)
         else:
             self._args = {"kargs": args, "kwargs": kwargs}
+        self._args_covering = False
+        return self
+
+    def with_args_covering(self, *args: Any, **kwargs: Any) -> "Expectation":
+        """Match calls that include the specified arguments.
+
+        Each positional matcher requires a distinct positional argument anywhere in
+        the call. Each keyword matcher requires an explicitly passed keyword of the
+        same name. The call may include additional arguments.
+
+        Args:
+            *args: Required positional values or matchers.
+            **kwargs: Required keyword values or matchers.
+
+        Returns:
+            Self, i.e. can be chained with other Expectation methods.
+
+        Examples:
+            >>> flexmock(plane).should_receive("fly").with_args_covering("up", destination="Oslo")
+            <flexmock._api.Expectation object at ...>
+        """
+        if not self._callable:
+            self.__raise(FlexmockError, "can't use with_args_covering() with attribute stubs")
+        self._args = {"kargs": args, "kwargs": kwargs}
+        self._args_covering = True
         return self
 
     def and_return(self, *values: Any) -> "Expectation":
@@ -1476,13 +1509,47 @@ def _attach_flexmock_methods(mock: Mock, flexmock_class: type[Mock], obj: Any) -
     return True
 
 
-def _arguments_match(arg: Any, expected_arg: Any) -> bool:
+def _positional_args_cover(given: tuple[Any, ...], expected: tuple[Any, ...]) -> bool:
+    if len(expected) > len(given):
+        return False
+    assignments: dict[int, int] = {}
+    for required_index in range(len(expected)):
+        # Look for an unused slot, moving any overlapping matches along the search path.
+        pending: list[tuple[int, int | None]] = [(required_index, None)]
+        visited: dict[int, tuple[int, int | None]] = {}
+        free_slot = None
+        while pending and free_slot is None:
+            matcher_index, previous_slot = pending.pop()
+            for slot, value in enumerate(given):
+                if slot in visited or not _arguments_match(
+                    value, expected[matcher_index], ignore_regex_type_error=True
+                ):
+                    continue
+                visited[slot] = (matcher_index, previous_slot)
+                if slot not in assignments:
+                    free_slot = slot
+                    break
+                pending.append((assignments[slot], slot))
+        if free_slot is None:
+            return False
+        while free_slot is not None:
+            matcher_index, previous_slot = visited[free_slot]
+            assignments[free_slot] = matcher_index
+            free_slot = previous_slot
+    return True
+
+
+def _arguments_match(arg: Any, expected_arg: Any, *, ignore_regex_type_error: bool = False) -> bool:
     if expected_arg == arg:
         return True
     if inspect.isclass(expected_arg) and isinstance(arg, expected_arg):
         return True
-    if isinstance(expected_arg, re.Pattern) and expected_arg.search(arg):
-        return True
+    if isinstance(expected_arg, re.Pattern):
+        try:
+            return expected_arg.search(arg) is not None
+        except TypeError:
+            if not ignore_regex_type_error:
+                raise
     return False
 
 
