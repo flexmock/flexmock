@@ -28,6 +28,16 @@ UPDATED_ATTRS = ["should_receive", "should_call", "new_instances"]
 DEFAULT_CLASS_ATTRIBUTES = [attr for attr in dir(type) if attr not in dir(type("", (object,), {}))]
 
 
+class ArgIs:
+    """Match the exact object passed to this matcher by identity."""
+
+    def __init__(self, value: object) -> None:
+        self._value = value
+
+    def __repr__(self) -> str:
+        return f"ArgIs({self._value!r})"
+
+
 class ReturnValue:
     """ReturnValue"""
 
@@ -779,7 +789,7 @@ class Expectation:
         """Check if the set of given arguments matches this expectation."""
         expected_args = self._args
         given_args = self._normalize_named_args(*given_args["kargs"], **given_args["kwargs"])
-        if expected_args == given_args or expected_args is None:
+        if expected_args is None:
             return True
         if (
             len(given_args["kargs"]) != len(expected_args["kargs"])
@@ -836,6 +846,12 @@ class Expectation:
             Match argument type:
 
             >>> flexmock(plane).should_receive("fly").with_args(str)
+            <flexmock._api.Expectation object at ...>
+
+            Match a specific class object by identity:
+
+            >>> from flexmock import ArgIs
+            >>> flexmock(plane).should_receive("fly").with_args(ArgIs(str))
             <flexmock._api.Expectation object at ...>
 
             Match a string using a compiled regular expression:
@@ -1477,7 +1493,9 @@ def _attach_flexmock_methods(mock: Mock, flexmock_class: type[Mock], obj: Any) -
 
 
 def _arguments_match(arg: Any, expected_arg: Any) -> bool:
-    if expected_arg == arg:
+    if isinstance(expected_arg, ArgIs):
+        return expected_arg._value is arg
+    if expected_arg is arg or expected_arg == arg:
         return True
     if inspect.isclass(expected_arg) and isinstance(arg, expected_arg):
         return True
