@@ -33,6 +33,7 @@ def _patch_test_result(klass: type[Any]) -> None:
     # pylint: disable=invalid-name
     _patch_stop_test(klass)
     _patch_add_success(klass)
+    _patch_add_unexpected_success(klass)
 
 
 def _patch_stop_test(klass: type[unittest.TextTestResult]) -> None:
@@ -42,12 +43,15 @@ def _patch_stop_test(klass: type[unittest.TextTestResult]) -> None:
     If the test failed already before flexmock teardown, nothing is done.
     However if the test was successful before flexmock teardown and flexmock
     assertions fail, flexmock updates the test result to failed by calling
-    addFailure method.
+    addFailure method. Similarly, if an expectedFailure test did not raise
+    before flexmock teardown, a failing flexmock assertion records an
+    expected failure instead of an unexpected success.
 
     Args:
         klass: the class whose stopTest method needs to be decorated.
     """
     saved_add_success = klass.addSuccess
+    saved_add_unexpected_success = getattr(klass, "addUnexpectedSuccess", None)
     saved_stop_test = klass.stopTest
 
     @wraps(saved_stop_test)
@@ -59,12 +63,21 @@ def _patch_stop_test(klass: type[unittest.TextTestResult]) -> None:
             # parent class was patched, but should cover most screw-ups
             try:
                 flexmock_teardown()
-                saved_add_success(self, test)
+                if hasattr(self, "_pre_flexmock_unexpected_success"):
+                    if saved_add_unexpected_success is not None:
+                        args, kwargs = self._pre_flexmock_unexpected_success
+                        saved_add_unexpected_success(self, test, *args, **kwargs)
+                else:
+                    saved_add_success(self, test)
             except Exception:
                 if hasattr(self, "_pre_flexmock_success"):
                     self.addFailure(test, sys.exc_info())
+                elif hasattr(self, "_pre_flexmock_unexpected_success"):
+                    self.addExpectedFailure(test, sys.exc_info())
             if hasattr(self, "_pre_flexmock_success"):
                 del self._pre_flexmock_success
+            if hasattr(self, "_pre_flexmock_unexpected_success"):
+                del self._pre_flexmock_unexpected_success
         return saved_stop_test(self, test)
 
     if klass.stopTest is not decorated:
@@ -90,6 +103,33 @@ def _patch_add_success(klass: type[unittest.TextTestResult]) -> None:
 
     if klass.addSuccess is not decorated:
         klass.addSuccess = decorated  # type: ignore
+
+
+def _patch_add_unexpected_success(klass: type[unittest.TextTestResult]) -> None:
+    """Patch the addUnexpectedSuccess method of the TextTestResult class.
+
+    TextTestResult addUnexpectedSuccess method is replaced so that flexmock
+    teardown runs in stopTest before deciding whether the test is an expected
+    failure or an unexpected success.
+
+    Args:
+        klass: the class whose addUnexpectedSuccess method needs to be decorated.
+    """
+    saved_add_unexpected_success = getattr(klass, "addUnexpectedSuccess", None)
+    if saved_add_unexpected_success is None:
+        return
+
+    @wraps(saved_add_unexpected_success)
+    def decorated(
+        self: unittest.TextTestResult,
+        _test: unittest.TestCase,
+        *args: Any,
+        **kwargs: Any,
+    ) -> None:
+        self._pre_flexmock_unexpected_success = (args, kwargs)  # type: ignore
+
+    if klass.addUnexpectedSuccess is not decorated:
+        klass.addUnexpectedSuccess = decorated  # type: ignore
 
 
 # Hook flexmock into doctest.
