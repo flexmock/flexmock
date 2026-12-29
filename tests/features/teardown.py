@@ -41,6 +41,39 @@ class TeardownTestCase:
         flexmock_teardown()
         assert some_module.module_function(1, 2) == -1
 
+    def test_flexmock_should_properly_restore_falsy_class_attributes(self):
+        class User:
+            is_admin = False
+
+        flexmock(User).should_receive("is_admin").and_return(True)
+        assert User.is_admin is True
+        flexmock_teardown()
+        assert User.__dict__["is_admin"] is False
+
+    def test_flexmock_should_properly_restore_falsy_attributes_on_derived_classes(self):
+        class Base:
+            is_admin = False
+
+        class User(Base):
+            pass
+
+        flexmock(User).should_receive("is_admin").and_return(True)
+        assert User.is_admin is True
+        flexmock_teardown()
+        assert User.is_admin is False
+        assert "is_admin" not in User.__dict__
+
+    def test_flexmock_should_properly_restore_falsy_instance_attributes(self):
+        class User:
+            def __init__(self):
+                self.is_admin = False
+
+        user = User()
+        flexmock(user).should_receive("is_admin").and_return(True)
+        assert user.is_admin is True
+        flexmock_teardown()
+        assert user.__dict__["is_admin"] is False
+
     def test_flexmock_should_revert_new_instances_on_teardown(self):
         class User:
             pass

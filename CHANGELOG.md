@@ -14,6 +14,11 @@ Types of changes:
 
 ## Unreleased
 
+### Fixed
+
+- Fix teardown for attributes whose original value is falsy (for example `False`,
+  `0` or `None`). The mocked value was left in place after the test.
+
 ## Release 0.14.0
 
 ### Added
