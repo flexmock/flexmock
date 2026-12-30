@@ -1290,12 +1290,15 @@ class Expectation:
         """Returns the methods overridden by this expectation to their originals."""
         _mock = self._mock
         if not isinstance(_mock, Mock):
-            original = self.__dict__.get("_original")
-            if original:
+            if "_original" in self.__dict__:
+                original = self._original
                 # name may be unicode but pypy demands dict keys to be str
                 name = str(self._name)
                 if hasattr(_mock, "__dict__") and name in _mock.__dict__ and self._local_override:
-                    delattr(_mock, name)
+                    if isinstance(_mock.__dict__, dict):
+                        del _mock.__dict__[name]
+                    else:
+                        delattr(_mock, name)
                 elif (
                     hasattr(_mock, "__dict__")
                     and name in _mock.__dict__
@@ -1495,7 +1498,7 @@ def _setattr(obj: Any, name: str, value: Any) -> bool:
             local_override = True
         obj.__dict__[name] = value
     else:
-        if inspect.isclass(obj) and not vars(obj).get(name):
+        if inspect.isclass(obj) and name not in vars(obj):
             # Overriding derived attribute locally on a child class.
             local_override = True
         setattr(obj, name, value)
