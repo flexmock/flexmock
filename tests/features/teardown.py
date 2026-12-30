@@ -74,6 +74,22 @@ class TeardownTestCase:
         flexmock_teardown()
         assert user.__dict__["is_admin"] is False
 
+    def test_flexmock_should_not_fail_on_descriptors_that_cannot_be_deleted(self):
+        class Descriptor:
+            def __get__(self, instance, owner):
+                return None
+
+            def __set__(self, instance, value):
+                pass
+
+        class User:
+            group = Descriptor()
+
+        user = User()
+        flexmock(user).should_receive("group").and_return("admins")
+        flexmock_teardown()
+        assert "group" not in user.__dict__
+
     def test_flexmock_should_revert_new_instances_on_teardown(self):
         class User:
             pass

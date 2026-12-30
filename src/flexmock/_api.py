@@ -1295,7 +1295,10 @@ class Expectation:
                 # name may be unicode but pypy demands dict keys to be str
                 name = str(self._name)
                 if hasattr(_mock, "__dict__") and name in _mock.__dict__ and self._local_override:
-                    delattr(_mock, name)
+                    if isinstance(_mock.__dict__, dict):
+                        del _mock.__dict__[name]
+                    else:
+                        delattr(_mock, name)
                 elif (
                     hasattr(_mock, "__dict__")
                     and name in _mock.__dict__

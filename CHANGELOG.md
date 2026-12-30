@@ -18,6 +18,8 @@ Types of changes:
 
 - Fix teardown for attributes whose original value is falsy (for example `False`,
   `0` or `None`). The mocked value was left in place after the test.
+- Fix teardown error for instance attributes backed by a descriptor without `__delete__`
+  (for example a Django foreign key).
 
 ## Release 0.14.0
 
